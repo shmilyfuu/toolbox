@@ -7,6 +7,7 @@ let paddingInput = null;
 let epsilonInput = null;
 let colorInput = null;
 let colorSwatch = null;
+let linkInput = null;
 let pickingColor = false;
 const DEFAULT_COLOR = "#F9F6ED";
 let runButton = null;
@@ -44,6 +45,7 @@ function attachPanel(rootNode) {
           <input id="color" type="text" maxlength="7" value="${DEFAULT_COLOR}" aria-label="底板颜色 HEX">
         </div>
       </div>
+      <sp-checkbox id="linkLayers">链接到原图层</sp-checkbox>
       <button id="run" type="button">生成</button>
       <div id="status" role="status" aria-live="polite"></div>
       <div class="hint">优先使用当前选区；否则读取所选图层的轮廓。</div>
@@ -54,6 +56,7 @@ function attachPanel(rootNode) {
     epsilonInput = panelNode.querySelector('#epsilon');
     colorInput = panelNode.querySelector('#color');
     colorSwatch = panelNode.querySelector('#colorSwatch');
+    linkInput = panelNode.querySelector('#linkLayers');
     colorInput.addEventListener('input', updateColorSwatch);
     colorInput.addEventListener('change', () => {
       const color = parseHex(colorInput.value);
@@ -154,6 +157,7 @@ async function run() {
   if (!runButton || runButton.disabled) return;
   const padding = Number(paddingInput.value);
   const epsilon = Number(epsilonInput.value);
+  const linkLayers = !!linkInput.checked;
   const color = parseHex(colorInput.value);
   if (!Number.isInteger(padding) || padding < 1 || padding > 500 ||
       !Number.isFinite(epsilon) || epsilon < 1 || epsilon > 250) {
@@ -177,14 +181,14 @@ async function run() {
     await core.executeAsModal(async (ctx) => {
       const suspension = await ctx.hostControl.suspendHistory({documentID: app.activeDocument.id, name: '生成剪贴画硬边轮廓'});
       try {
-        await generateCutout(padding, epsilon, color);
+        await generateCutout(padding, epsilon, color, linkLayers);
       } catch (err) {
         await ctx.hostControl.resumeHistory(suspension, false);
         throw err;
       }
       await ctx.hostControl.resumeHistory(suspension, true);
     }, {commandName: '生成剪贴画硬边轮廓'});
-    report('生成完成');
+    report(linkLayers ? '生成完成，已链接图层' : '生成完成');
   } catch (err) {
     const message = err && err.message ? err.message : String(err);
     report('生成失败：' + message, true);
@@ -453,10 +457,17 @@ async function createPaperLayer(doc, subjectLayer, color) {
   if (info.hasVectorMask) {
     await checkedAction({_obj:'delete', _target:[{_ref:'path', _enum:'path', _value:'vectorMask'},{_ref:'layer', _id:output.id}], _options:{dialogOptions:'dontDisplay'}});
   }
-  await selectLayerById(output.id);
+  if (info.hasUserMask || info.hasVectorMask) await selectLayerById(output.id);
   return output;
 }
-async function generateCutout(padding, epsilon, color) {
+async function linkOutputToSubject(output, subjectLayer) {
+  await output.link(subjectLayer);
+  const linked = output.linkedLayers;
+  if (!linked || !Array.from(linked).some(layer => layer.id === subjectLayer.id)) {
+    throw new Error('未能确认底板与原图层的链接关系。');
+  }
+}
+async function generateCutout(padding, epsilon, color, linkLayers) {
   const doc = app.activeDocument;
   const subjectLayer = doc.activeLayers[0];
   const hadSelection = !!doc.selection.bounds;
@@ -488,7 +499,7 @@ async function generateCutout(padding, epsilon, color) {
     stage = '构建多边形顶点';
     const subPaths = makeSubPaths(polygons);
     if (!subPaths.length) throw new Error('多边形没有闭合子路径。');
-    console.log('剪贴画硬边轮廓：1.0.9 轮廓数=' + subPaths.length + '，顶点数=' + polygons.reduce((sum, c) => sum + c.shape.length, 0));
+    console.log('剪贴画硬边轮廓：1.0.11 轮廓数=' + subPaths.length + '，顶点数=' + polygons.reduce((sum, c) => sum + c.shape.length, 0));
     stage = '写入多边形路径';
     await doc.pathItems.add(pathName, subPaths);
     stage = '读取已创建的多边形路径';
@@ -527,8 +538,13 @@ async function generateCutout(padding, epsilon, color) {
     if (hadSelection) await doc.selection.load(sourceChannel, constants.SelectionType.REPLACE);
     else await doc.selection.deselect();
     await sourceChannel.remove();
+    if (linkLayers) {
+      stage = '链接底板与原图层';
+      await linkOutputToSubject(output, subjectLayer);
+    }
+    stage = '激活底板图层';
     await selectLayerById(output.id);
-    console.log('剪贴画硬边轮廓：1.0.9 生成形状图层成功，ID=' + output.id + '，轮廓数=' + polygons.length);
+    console.log('剪贴画硬边轮廓：1.0.11 生成形状图层成功，ID=' + output.id + '，轮廓数=' + polygons.length);
   } catch (err) {
     console.error('剪贴画硬边轮廓：' + stage, err && err.stack ? err.stack : err);
     throw new Error(stage + '：' + (err && err.message ? err.message : String(err)));
