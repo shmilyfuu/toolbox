@@ -48,6 +48,10 @@ body {
 }
 #colorSwatch:hover, #colorSwatch:focus { border-color: #86b7fc; }
 #color.invalid-color { border-color: #f29696; }
+#linkLayers {
+  display: block;
+  margin: 2px 0 8px;
+}
 #run {
   display: block;
   box-sizing: border-box;
