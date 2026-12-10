@@ -3,15 +3,8 @@
 // Register the panel before any Photoshop operation or geometry initialization.
 const { entrypoints } = require('uxp');
 let panelNode = null;
-let paddingInput = null;
-let epsilonInput = null;
-let colorInput = null;
-let colorSwatch = null;
-let linkInput = null;
-let pickingColor = false;
+let busy = false;
 const DEFAULT_COLOR = "#F9F6ED";
-let runButton = null;
-let statusText = null;
 let photoshopAPI = null;
 let app, action, core, constants;
 
@@ -24,78 +17,49 @@ entrypoints.setup({
   }
 });
 
+window.addEventListener('message', async event => {
+  if (!panelNode || event.source !== panelNode) return;
+  const request = event.data;
+  if (!request || typeof request !== 'object') return;
+  if (request.type === 'ready') {
+    post({type:'busy', busy});
+    return;
+  }
+  if (busy || !['generate', 'pickColor'].includes(request.type)) return;
+  busy = true;
+  post({type:'busy', busy:true});
+  try {
+    if (request.type === 'generate') await run(request);
+    else await chooseColor(request.color);
+  } catch (err) {
+    report(err.message || String(err), true);
+    console.error('剪贴画硬边轮廓：', err);
+  } finally {
+    busy = false;
+    post({type:'busy', busy:false});
+  }
+});
+
 function attachPanel(rootNode) {
-  const firstMount = !panelNode;
-  if (firstMount) {
-    panelNode = document.createElement('div');
+  const parent = rootNode && typeof rootNode.appendChild === 'function' ? rootNode : document.body;
+  if (!panelNode) {
+    panelNode = document.createElement('webview');
     panelNode.id = 'panel';
-    panelNode.innerHTML = `
-      <div class="field">
-        <label for="padding">向外扩展（px）</label>
-        <input id="padding" type="number" min="1" max="500" step="1" value="28" aria-label="向外扩展（px）">
-      </div>
-      <div class="field">
-        <label for="epsilon">轮廓简化（px）</label>
-        <input id="epsilon" type="number" min="1" max="250" step="1" value="18" aria-label="轮廓简化（px）">
-      </div>
-      <div class="field">
-        <label for="color">底板颜色</label>
-        <div class="color-controls">
-          <div id="colorSwatch" role="button" tabindex="0" title="打开 Photoshop 拾色器" aria-label="选择底板颜色" aria-disabled="false"></div>
-          <input id="color" type="text" maxlength="7" value="${DEFAULT_COLOR}" aria-label="底板颜色 HEX">
-        </div>
-      </div>
-      <div class="link-row">
-        <input id="linkLayers" type="checkbox" aria-label="链接到原图层">
-        <div id="linkLabel">链接到原图层</div>
-      </div>
-      <sp-button id="run" variant="cta">生成</sp-button>
-      <div id="status" role="status" aria-live="polite"></div>
-      <div class="hint">优先使用当前选区；否则读取所选图层的轮廓。</div>
-      <div class="hint">简化值越大，直线边缘越明显。</div>
-    `;
-    paddingInput = panelNode.querySelector('#padding');
-    epsilonInput = panelNode.querySelector('#epsilon');
-    colorInput = panelNode.querySelector('#color');
-    colorSwatch = panelNode.querySelector('#colorSwatch');
-    linkInput = panelNode.querySelector('#linkLayers');
-    panelNode.querySelector('#linkLabel').addEventListener('click', () => {
-      linkInput.checked = !linkInput.checked;
+    panelNode.setAttribute('width', '100%');
+    panelNode.setAttribute('height', '100%');
+    panelNode.addEventListener('loaderror', event => {
+      console.error('剪贴画硬边轮廓：面板加载失败', event.code, event.message);
     });
-    colorInput.addEventListener('input', updateColorSwatch);
-    colorInput.addEventListener('change', () => {
-      const color = parseHex(colorInput.value);
-      if (color) colorInput.value = color.hex;
-      updateColorSwatch();
-    });
-    colorSwatch.addEventListener('click', chooseColor);
-    colorSwatch.addEventListener('keydown', ev => {
-      if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'Spacebar') {
-        ev.preventDefault();
-        chooseColor();
-      }
-    });
-    runButton = panelNode.querySelector('#run');
-    statusText = panelNode.querySelector('#status');
-    runButton.addEventListener('click', run);
-    [paddingInput, epsilonInput, colorInput].forEach(el => {
-      el.addEventListener('keydown', ev => { if (ev.key === 'Enter') run(); });
-    });
+    panelNode.setAttribute('src', 'plugin:/panel.html');
   }
-  const parent = rootNode && typeof rootNode.appendChild === 'function'
-    ? rootNode : document.body;
   if (panelNode.parentNode !== parent) parent.appendChild(panelNode);
-  if (firstMount) {
-    linkInput.checked = false;
-    updateColorSwatch();
-  }
 }
 
+function post(message) {
+  if (panelNode) panelNode.postMessage(message);
+}
 function report(message, isError = false) {
-  if (statusText) {
-    statusText.textContent = message;
-    statusText.className = isError ? 'error' : '';
-  }
+  post({type:'status', message, isError});
 }
 
 function parseHex(value) {
@@ -103,11 +67,6 @@ function parseHex(value) {
   if (!match) return null;
   const hex = match[1].toUpperCase();
   return {hex: '#' + hex, red: parseInt(hex.slice(0,2),16), grain: parseInt(hex.slice(2,4),16), blue: parseInt(hex.slice(4,6),16)};
-}
-function updateColorSwatch() {
-  const color = parseHex(colorInput.value);
-  colorSwatch.style.backgroundColor = color ? color.hex : '#777777';
-  colorInput.className = color ? '' : 'invalid-color';
 }
 function colorDescriptor(color) {
   return {_obj:'RGBColor', red:color.red, grain:color.grain, blue:color.blue};
@@ -124,14 +83,10 @@ function pickerHex(result) {
   }
   throw new Error('拾色器未返回可用的 RGB 颜色，请输入 HEX 色值。');
 }
-async function chooseColor() {
-  if (pickingColor || !runButton || runButton.disabled) return;
-  pickingColor = true;
-  colorSwatch.setAttribute('aria-disabled', 'true');
-  runButton.disabled = true;
+async function chooseColor(value) {
   try {
     const ps = require('photoshop');
-    const start = parseHex(colorInput.value) || parseHex(DEFAULT_COLOR);
+    const start = parseHex(value) || parseHex(DEFAULT_COLOR);
     const result = await ps.core.executeAsModal(async () => {
       const values = await ps.action.batchPlay([{
         _obj:'showColorPicker', _target:[{_ref:'application'}],
@@ -146,27 +101,21 @@ async function chooseColor() {
     }
     const hex = pickerHex(result);
     if (hex) {
-      colorInput.value = hex;
-      updateColorSwatch();
+      post({type:'color', hex});
       report('');
     }
   } catch (err) {
     if (err && (err.number === -128 || err.code === -128)) return;
     report('拾色器：' + (err.message || String(err)) + ' 可直接输入 HEX 色值。', true);
     console.warn('剪贴画硬边轮廓：拾色器', err);
-  } finally {
-    pickingColor = false;
-    colorSwatch.setAttribute('aria-disabled', 'false');
-    runButton.disabled = false;
   }
 }
 
-async function run() {
-  if (!runButton || runButton.disabled) return;
-  const padding = Number(paddingInput.value);
-  const epsilon = Number(epsilonInput.value);
-  const linkLayers = !!linkInput.checked;
-  const color = parseHex(colorInput.value);
+async function run(request) {
+  const padding = Number(request.padding);
+  const epsilon = Number(request.epsilon);
+  const linkLayers = request.linkLayers === true;
+  const color = parseHex(request.color);
   if (!Number.isInteger(padding) || padding < 1 || padding > 500 ||
       !Number.isFinite(epsilon) || epsilon < 1 || epsilon > 250) {
     report('向外扩展：1～500 的整数；轮廓简化：1～250。', true);
@@ -176,9 +125,7 @@ async function run() {
     report('请输入有效的六位 HEX 色值，例如 #F9F6ED。', true);
     return;
   }
-  colorInput.value = color.hex;
-  updateColorSwatch();
-  runButton.disabled = true;
+  post({type:'color', hex:color.hex});
   report('正在生成…');
   try {
     if (!photoshopAPI) photoshopAPI = require('photoshop');
@@ -202,8 +149,6 @@ async function run() {
     report('生成失败：' + message, true);
     console.error('剪贴画硬边轮廓：', err && err.stack ? err.stack : err);
     try { if (app) await app.showAlert('生成失败：' + message); } catch (alertError) { console.warn(alertError); }
-  } finally {
-    runButton.disabled = false;
   }
 }
 
@@ -507,7 +452,7 @@ async function generateCutout(padding, epsilon, color, linkLayers) {
     stage = '构建多边形顶点';
     const subPaths = makeSubPaths(polygons);
     if (!subPaths.length) throw new Error('多边形没有闭合子路径。');
-    console.log('剪贴画硬边轮廓：1.0.13 轮廓数=' + subPaths.length + '，顶点数=' + polygons.reduce((sum, c) => sum + c.shape.length, 0));
+    console.log('剪贴画硬边轮廓：1.0.14 轮廓数=' + subPaths.length + '，顶点数=' + polygons.reduce((sum, c) => sum + c.shape.length, 0));
     stage = '写入多边形路径';
     await doc.pathItems.add(pathName, subPaths);
     stage = '读取已创建的多边形路径';
@@ -552,7 +497,7 @@ async function generateCutout(padding, epsilon, color, linkLayers) {
     }
     stage = '激活底板图层';
     await selectLayerById(output.id);
-    console.log('剪贴画硬边轮廓：1.0.13 生成形状图层成功，ID=' + output.id + '，轮廓数=' + polygons.length);
+    console.log('剪贴画硬边轮廓：1.0.14 生成形状图层成功，ID=' + output.id + '，轮廓数=' + polygons.length);
   } catch (err) {
     console.error('剪贴画硬边轮廓：' + stage, err && err.stack ? err.stack : err);
     throw new Error(stage + '：' + (err && err.message ? err.message : String(err)));
