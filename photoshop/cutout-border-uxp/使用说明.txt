@@ -1,0 +1,9 @@
+剪贴画硬边轮廓 UXP 1.0.10
+
+适用：Photoshop 26.9 或更新版本（macOS / Windows）。
+
+安装：解压后在 UXP Developer Tool 中添加 com.local.cutoutborder.uxp/manifest.json，点击 Load。在 Photoshop 插件菜单中打开面板。
+
+使用：选择一个已抠图的模特图层，或预先载入人物选区。设置向外扩展、轮廓简化及底板颜色，点击生成。点击色块打开 Photoshop 拾色器，也可直接输入六位 HEX 色值（默认 #F9F6ED）。输出为模特图层下方的矢量形状图层，可修改填充颜色和锚点。
+
+正式安装：验证功能后，使用 UXP Developer Tool 的 Package 功能生成 CCX 安装包。
