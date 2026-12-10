@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self';">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <form id="settings" novalidate>
+    <div class="field">
+      <label for="padding">向外扩展（px）</label>
+      <input id="padding" type="number" min="1" max="500" step="1" value="28">
+    </div>
+    <div class="field">
+      <label for="epsilon">轮廓简化（px）</label>
+      <input id="epsilon" type="number" min="1" max="250" step="any" value="18">
+    </div>
+    <div class="field">
+      <label for="color">底板颜色</label>
+      <div class="color-controls">
+        <button id="colorSwatch" type="button" title="打开 Photoshop 拾色器" aria-label="选择底板颜色"></button>
+        <input id="color" type="text" maxlength="7" value="#F9F6ED" aria-label="底板颜色 HEX" spellcheck="false">
+      </div>
+    </div>
+    <label class="link-row"><input id="linkLayers" type="checkbox">链接到原图层</label>
+    <button id="run" type="submit">生成</button>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div class="hint">优先使用当前选区；否则读取所选图层的轮廓。</div>
+    <div class="hint">简化值越大，直线边缘越明显。</div>
+  </form>
+  <script src="panel.js"></script>
+</body>
+</html>
