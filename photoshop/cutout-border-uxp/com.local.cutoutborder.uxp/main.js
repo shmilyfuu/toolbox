@@ -30,20 +30,19 @@ function attachPanel(rootNode) {
     panelNode = document.createElement('div');
     panelNode.id = 'panel';
     panelNode.innerHTML = `
-      <div class="panel-content">
       <div class="field">
         <label for="padding">向外扩展（px）</label>
-        <sp-textfield id="padding" type="text" aria-label="向外扩展（px）"></sp-textfield>
+        <input id="padding" type="number" min="1" max="500" step="1" value="28" aria-label="向外扩展（px）">
       </div>
       <div class="field">
         <label for="epsilon">轮廓简化（px）</label>
-        <sp-textfield id="epsilon" type="text" aria-label="轮廓简化（px）"></sp-textfield>
+        <input id="epsilon" type="number" min="1" max="250" step="1" value="18" aria-label="轮廓简化（px）">
       </div>
       <div class="field">
         <label for="color">底板颜色</label>
         <div class="color-controls">
           <div id="colorSwatch" role="button" tabindex="0" title="打开 Photoshop 拾色器" aria-label="选择底板颜色" aria-disabled="false"></div>
-          <sp-textfield id="color" type="text" aria-label="底板颜色 HEX"></sp-textfield>
+          <input id="color" type="text" maxlength="7" value="${DEFAULT_COLOR}" aria-label="底板颜色 HEX">
         </div>
       </div>
       <div class="link-row">
@@ -54,7 +53,6 @@ function attachPanel(rootNode) {
       <div id="status" role="status" aria-live="polite"></div>
       <div class="hint">优先使用当前选区；否则读取所选图层的轮廓。</div>
       <div class="hint">简化值越大，直线边缘越明显。</div>
-      </div>
     `;
     paddingInput = panelNode.querySelector('#padding');
     epsilonInput = panelNode.querySelector('#epsilon');
@@ -88,9 +86,6 @@ function attachPanel(rootNode) {
     ? rootNode : document.body;
   if (panelNode.parentNode !== parent) parent.appendChild(panelNode);
   if (firstMount) {
-    paddingInput.value = '28';
-    epsilonInput.value = '18';
-    colorInput.value = DEFAULT_COLOR;
     linkInput.checked = false;
     updateColorSwatch();
   }
@@ -112,8 +107,7 @@ function parseHex(value) {
 function updateColorSwatch() {
   const color = parseHex(colorInput.value);
   colorSwatch.style.backgroundColor = color ? color.hex : '#777777';
-  if (color) colorInput.removeAttribute('invalid');
-  else colorInput.setAttribute('invalid', '');
+  colorInput.className = color ? '' : 'invalid-color';
 }
 function colorDescriptor(color) {
   return {_obj:'RGBColor', red:color.red, grain:color.grain, blue:color.blue};
@@ -513,7 +507,7 @@ async function generateCutout(padding, epsilon, color, linkLayers) {
     stage = '构建多边形顶点';
     const subPaths = makeSubPaths(polygons);
     if (!subPaths.length) throw new Error('多边形没有闭合子路径。');
-    console.log('剪贴画硬边轮廓：1.0.12 轮廓数=' + subPaths.length + '，顶点数=' + polygons.reduce((sum, c) => sum + c.shape.length, 0));
+    console.log('剪贴画硬边轮廓：1.0.13 轮廓数=' + subPaths.length + '，顶点数=' + polygons.reduce((sum, c) => sum + c.shape.length, 0));
     stage = '写入多边形路径';
     await doc.pathItems.add(pathName, subPaths);
     stage = '读取已创建的多边形路径';
@@ -558,7 +552,7 @@ async function generateCutout(padding, epsilon, color, linkLayers) {
     }
     stage = '激活底板图层';
     await selectLayerById(output.id);
-    console.log('剪贴画硬边轮廓：1.0.12 生成形状图层成功，ID=' + output.id + '，轮廓数=' + polygons.length);
+    console.log('剪贴画硬边轮廓：1.0.13 生成形状图层成功，ID=' + output.id + '，轮廓数=' + polygons.length);
   } catch (err) {
     console.error('剪贴画硬边轮廓：' + stage, err && err.stack ? err.stack : err);
     throw new Error(stage + '：' + (err && err.message ? err.message : String(err)));
