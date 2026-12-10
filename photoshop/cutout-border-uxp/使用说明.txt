@@ -1,4 +1,4 @@
-剪贴画硬边轮廓 UXP 1.0.11
+剪贴画硬边轮廓 UXP 1.0.12
 
 适用：Photoshop 26.9 或更新版本（macOS / Windows）。
 
