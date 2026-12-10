@@ -2,7 +2,7 @@
   "manifestVersion": 5,
   "id": "com.local.cutoutborder.uxp",
   "name": "剪贴画硬边轮廓",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "main": "index.html",
   "host": {
     "app": "PS",
@@ -32,5 +32,13 @@
         "height": 2000
       }
     }
-  ]
+  ],
+  "requiredPermissions": {
+    "webview": {
+      "allow": "yes",
+      "domains": [],
+      "allowLocalRendering": "yes",
+      "enableMessageBridge": "localOnly"
+    }
+  }
 }
